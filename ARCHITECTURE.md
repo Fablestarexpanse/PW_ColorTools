@@ -295,7 +295,8 @@ now stay true.
 
 ## ComfyUI specifics
 
-Verified against **ComfyUI 0.29.2 / comfyui-frontend-package 1.47.11**.
+Verified against **ComfyUI 0.29.2 / comfyui-frontend-package 1.47.11**, and
+again against **ComfyUI 0.50.0 / comfyui-frontend-package 1.62.3**.
 
 * **V3 schema only.** `nodes.py` checks for `NODE_CLASS_MAPPINGS` *before*
   `comfy_entrypoint`, so defining both silently pins the pack to V1. We define

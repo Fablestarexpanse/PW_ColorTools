@@ -1,6 +1,43 @@
 // src/comfy.ts
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
+
+// src/core/exec_id.ts
+function nodesOf(graph) {
+  return graph?.nodes ?? graph?._nodes ?? [];
+}
+function pathTo(from, target, seen) {
+  if (seen.has(from)) return null;
+  seen.add(from);
+  for (const n of nodesOf(from)) {
+    const sub = n?.subgraph;
+    if (!sub) continue;
+    if (sub === target) return [String(n.id)];
+    const rest = pathTo(sub, target, seen);
+    if (rest) return [String(n.id), ...rest];
+  }
+  return null;
+}
+function execId(node, root) {
+  const own = String(node.id);
+  const graph = node.graph;
+  if (!graph || !root || graph === root) return own;
+  const path = pathTo(root, graph, /* @__PURE__ */ new Set());
+  return path ? [...path, own].join(":") : own;
+}
+function nodeByExecId(root, id) {
+  if (id == null || !root) return void 0;
+  const parts = String(id).split(":");
+  let graph = root;
+  for (const part of parts.slice(0, -1)) {
+    graph = graph?.getNodeById?.(part)?.subgraph ?? graph?.getNodeById?.(Number(part))?.subgraph;
+    if (!graph) return void 0;
+  }
+  const last = parts[parts.length - 1];
+  return graph.getNodeById?.(last) ?? graph.getNodeById?.(Number(last)) ?? void 0;
+}
+
+// src/comfy.ts
 var MIN_FRONTEND = [1, 40, 0];
 function getWidget(node, name) {
   return node.widgets?.find((w) => w.name === name);
@@ -21,6 +58,15 @@ function warnIfUnsupported() {
       `[PW Color] ComfyUI frontend ${v.join(".")} is older than the tested minimum ${MIN_FRONTEND.join(".")}. Nodes may render incorrectly.`
     );
   }
+}
+function rootGraph() {
+  return app.rootGraph ?? app.graph;
+}
+function serverId(node) {
+  return execId(node, node.graph?.rootGraph ?? rootGraph());
+}
+function nodeFromServerId(id) {
+  return nodeByExecId(rootGraph(), id);
 }
 
 // src/theme.ts
@@ -1607,13 +1653,18 @@ function resetNode(node, opts = {}) {
   opts.after?.();
   node.setDirtyCanvas?.(true, true);
 }
-function addResetMenu(nodeType, opts = () => ({})) {
-  const prior = nodeType.prototype.getExtraMenuOptions;
-  nodeType.prototype.getExtraMenuOptions = function(canvas, options) {
+var resetOpts = /* @__PURE__ */ new WeakMap();
+function addResetMenu(nodeType, opts) {
+  const proto = nodeType.prototype;
+  const patched = resetOpts.has(proto);
+  if (opts || !patched) resetOpts.set(proto, opts ?? (() => ({})));
+  if (patched) return;
+  const prior = proto.getExtraMenuOptions;
+  proto.getExtraMenuOptions = function(canvas, options) {
     const result = prior?.apply(this, arguments);
     options.push(null, {
       content: "Reset \u2014 pass image through unchanged",
-      callback: () => resetNode(this, opts(this))
+      callback: () => resetNode(this, resetOpts.get(proto)(this))
     });
     return result;
   };
@@ -2013,7 +2064,7 @@ function writeState(node, ui) {
 }
 async function loadHistogram(node, ui) {
   try {
-    const res = await fetchPw(`/pw_color/histogram/${node.id}`);
+    const res = await fetchPw(`/pw_color/histogram/${serverId(node)}`);
     if (!res.ok) return;
     const data = await res.json();
     const h = data.histogram;
@@ -2131,7 +2182,7 @@ function registerCurves() {
         });
         const repaint2 = () => panel.invalidate();
         const refresh = () => {
-          void ui.preview.load(this.id, repaint2);
+          void ui.preview.load(serverId(this), repaint2);
           void loadHistogram(this, ui);
         };
         setTimeout(refresh, 0);
@@ -2155,7 +2206,7 @@ function registerCurves() {
           ui.editor.state = readState(this);
           ui.rebake(this);
           void loadHistogram(this, ui);
-          void ui.preview.load(this.id, () => panel.invalidate());
+          void ui.preview.load(serverId(this), () => panel.invalidate());
           panel.invalidate();
         }
         return r;
@@ -2220,8 +2271,8 @@ function attachSpatialPreview(nodeType, opts) {
     });
     const repaint2 = () => panel.invalidate();
     const refresh = () => {
-      void preview.load(this.id, repaint2);
-      void preview.loadOutput(this.id, repaint2);
+      void preview.load(serverId(this), repaint2);
+      void preview.loadOutput(serverId(this), repaint2);
     };
     setTimeout(refresh, 0);
     const stopCompare = onCompareChange(repaint2);
@@ -2484,7 +2535,7 @@ function buildThumbnails(node, ui) {
 }
 async function loadSource(node, ui) {
   try {
-    const res = await fetchPw(`/pw_color/input/${node.id}`);
+    const res = await fetchPw(`/pw_color/input/${serverId(node)}`);
     if (!res.ok) return;
     const blob = await res.blob();
     const bmp = await createImageBitmap(blob);
@@ -2685,7 +2736,7 @@ function registerLook() {
         refreshPreview(this);
         const refresh = () => {
           void loadSource(this, ui);
-          void ui.preview.load(this.id, () => panel.invalidate());
+          void ui.preview.load(serverId(this), () => panel.invalidate());
         };
         void (async () => {
           ui.presets = await loadPresets();
@@ -2974,7 +3025,7 @@ function registerPalette() {
     async setup() {
       api.addEventListener("executed", (e) => {
         const detail = e?.detail;
-        const node = app.graph?.getNodeById?.(detail?.node);
+        const node = nodeFromServerId(detail?.node);
         if (!node || node.type !== "PW_Palette") return;
         const raw = detail?.output?.pw_palette?.[0];
         if (!raw) return;
@@ -3257,7 +3308,7 @@ async function loadFrame(node, ui, kind, index) {
   if (into.has(index)) return;
   const epoch = ui.epoch;
   try {
-    const res = await fetchPw(`/pw_color/review/${node.id}/${kind}/${index}`);
+    const res = await fetchPw(`/pw_color/review/${serverId(node)}/${kind}/${index}`);
     if (!res.ok) return;
     const img = new Image();
     const url = URL.createObjectURL(await res.blob());
@@ -3277,14 +3328,14 @@ function reportAutoPass(node, ui) {
   const value = !!getWidget(node, "auto_pass")?.value;
   if (ui.sentAutoPass === value || node.id == null || Number(node.id) < 0) return;
   ui.sentAutoPass = value;
-  postPw(`/pw_color/review/${node.id}/mode`, { auto_pass: value }).catch(() => {
+  postPw(`/pw_color/review/${serverId(node)}/mode`, { auto_pass: value }).catch(() => {
     ui.sentAutoPass = null;
   });
 }
 async function syncState(node, ui) {
   reportAutoPass(node, ui);
   try {
-    const res = await fetchPw(`/pw_color/review/${node.id}`);
+    const res = await fetchPw(`/pw_color/review/${serverId(node)}`);
     if (!res.ok) return;
     const state = await res.json();
     const epoch = state.epoch ?? 0;
@@ -3313,10 +3364,11 @@ async function syncState(node, ui) {
   }
 }
 function saveRatings(node, ui) {
-  postPw(`/pw_color/review/${node.id}/ratings`, { ratings: ui.ratings }).catch(() => {
+  postPw(`/pw_color/review/${serverId(node)}/ratings`, { ratings: ui.ratings }).catch(() => {
   });
 }
 function deliveryTargets(node) {
+  if (serverId(node) !== String(node.id)) return [];
   const graph = node.graph ?? app.graph;
   const byId = (id) => graph?.getNodeById?.(id);
   const link = (id) => graph?.getLink?.(id) ?? graph?.links?.get?.(id) ?? graph?.links?.[id];
@@ -3333,7 +3385,7 @@ function deliveryTargets(node) {
 async function release(node, ui, everything = false) {
   if (!ui.count || ui.pending) return;
   try {
-    const res = await postPw(`/pw_color/review/${node.id}/release`, { ratings: ui.ratings, everything });
+    const res = await postPw(`/pw_color/review/${serverId(node)}/release`, { ratings: ui.ratings, everything });
     if (!res.ok) {
       ui.note = "the tray was already empty";
     } else {
@@ -3354,7 +3406,7 @@ async function release(node, ui, everything = false) {
 }
 async function rerun(node, ui, index) {
   try {
-    const res = await postPw(`/pw_color/review/${node.id}/rerun/${index}`, {});
+    const res = await postPw(`/pw_color/review/${serverId(node)}/rerun/${index}`, {});
     if (!res.ok) {
       flash(node, ui, "that frame cannot be re-run");
       return;
@@ -3368,7 +3420,7 @@ async function rerun(node, ui, index) {
 }
 async function clearTray(node, ui) {
   try {
-    await postPw(`/pw_color/review/${node.id}/clear`, {});
+    await postPw(`/pw_color/review/${serverId(node)}/clear`, {});
     ui.note = "tray cleared";
   } catch {
     ui.note = "could not reach the server";
@@ -3446,14 +3498,13 @@ function registerReview() {
     name: "pw.color.review",
     async setup() {
       api.addEventListener("pw_color.review", (e) => {
-        const node = app.graph?.getNodeById?.(e?.detail?.node_id);
+        const node = nodeFromServerId(e?.detail?.node_id);
         const ui = node ? uis3.get(node) : void 0;
         if (node && ui) void syncState(node, ui);
       });
     },
     async beforeRegisterNodeDef(nodeType, nodeData) {
       if (nodeData?.name !== "PW_Review") return;
-      addResetMenu(nodeType);
       const onCreated = nodeType.prototype.onNodeCreated;
       nodeType.prototype.onNodeCreated = function() {
         const created = onCreated?.apply(this, arguments);

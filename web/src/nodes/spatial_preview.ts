@@ -19,7 +19,7 @@
  * designs. All coordinates below are panel-local.
  */
 
-import type { NodeLike } from '../comfy.ts';
+import { type NodeLike, serverId } from '../comfy.ts';
 import { Preview } from '../canvas/preview.ts';
 import { BADGE, PW } from '../theme.ts';
 import { isComparing, onCompareChange } from '../widgets/compare.ts';
@@ -91,8 +91,8 @@ export function attachSpatialPreview(nodeType: any, opts: SpatialPreviewOptions)
     const repaint = () => panel.invalidate();
 
     const refresh = () => {
-      void preview.load(this.id, repaint);
-      void preview.loadOutput(this.id, repaint);
+      void preview.load(serverId(this), repaint);
+      void preview.loadOutput(serverId(this), repaint);
     };
     // Deferred: the node has no id yet inside onNodeCreated (see curves.ts).
     setTimeout(refresh, 0);

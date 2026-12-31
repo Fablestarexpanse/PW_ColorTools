@@ -49,7 +49,7 @@ jobs:
 
       - name: Install web toolchain
         working-directory: web
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Typecheck the frontend
         working-directory: web
