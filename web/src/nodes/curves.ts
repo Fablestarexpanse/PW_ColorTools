@@ -11,7 +11,7 @@
  */
 
 import { fetchPw } from '../fetch.ts';
-import { type NodeLike, app, getWidget } from '../comfy.ts';
+import { type NodeLike, app, getWidget, serverId } from '../comfy.ts';
 import { PW } from '../theme.ts';
 import { CurveEditor, identityState, type ChannelId, type CurveEditorState } from '../canvas/curve_editor.ts';
 import { Preview } from '../canvas/preview.ts';
@@ -95,7 +95,7 @@ function writeState(node: NodeLike, ui: CurvesUI): void {
  */
 async function loadHistogram(node: NodeLike, ui: CurvesUI): Promise<void> {
   try {
-    const res = await fetchPw(`/pw_color/histogram/${node.id}`);
+    const res = await fetchPw(`/pw_color/histogram/${serverId(node)}`);
     if (!res.ok) return; // 404 simply means nothing cached yet
     const data = await res.json();
     const h = data.histogram;
@@ -233,7 +233,7 @@ export function registerCurves(): void {
         const repaint = () => panel.invalidate();
 
         const refresh = () => {
-          void ui.preview.load(this.id, repaint);
+          void ui.preview.load(serverId(this), repaint);
           void loadHistogram(this, ui);
         };
         // Not yet: onNodeCreated fires from the constructor, before the node
@@ -272,7 +272,7 @@ export function registerCurves(): void {
           ui.editor.state = readState(this);
           ui.rebake(this);
           void loadHistogram(this, ui);
-          void ui.preview.load(this.id, () => panel.invalidate());
+          void ui.preview.load(serverId(this), () => panel.invalidate());
           panel.invalidate();
         }
         return r;

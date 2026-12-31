@@ -86,14 +86,26 @@ export function resetNode(node: NodeLike, opts: ResetOptions = {}): void {
  *
  * Chains the existing `getExtraMenuOptions` rather than replacing it, so the
  * entries ComfyUI and other packs add stay put.
+ *
+ * Safe to call more than once for a node type: index.ts adds the entry to
+ * every node, and a node with its own canvas state calls again with `opts`.
+ * The menu is patched once and the latest `opts` win, so there is one entry
+ * and it always runs the node's own `after` hook.
  */
-export function addResetMenu(nodeType: any, opts: (node: NodeLike) => ResetOptions = () => ({})): void {
-  const prior = nodeType.prototype.getExtraMenuOptions;
-  nodeType.prototype.getExtraMenuOptions = function (this: NodeLike, canvas: unknown, options: any[]) {
+const resetOpts = new WeakMap<object, (node: NodeLike) => ResetOptions>();
+
+export function addResetMenu(nodeType: any, opts?: (node: NodeLike) => ResetOptions): void {
+  const proto = nodeType.prototype;
+  const patched = resetOpts.has(proto);
+  if (opts || !patched) resetOpts.set(proto, opts ?? (() => ({})));
+  if (patched) return;
+
+  const prior = proto.getExtraMenuOptions;
+  proto.getExtraMenuOptions = function (this: NodeLike, canvas: unknown, options: any[]) {
     const result = prior?.apply(this, arguments as any);
     options.push(null, {
       content: 'Reset — pass image through unchanged',
-      callback: () => resetNode(this, opts(this)),
+      callback: () => resetNode(this, resetOpts.get(proto)!(this)),
     });
     return result;
   };

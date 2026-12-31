@@ -27,7 +27,8 @@ toolchain.
 
 **Requires** ComfyUI 0.27+ with frontend 1.40+. The colour nodes are tested on
 frontend 1.47.11 and 1.49.6; everything in 2.4, PW Review included, is
-verified on ComfyUI 0.34.0 with frontend 1.49.6.
+verified on ComfyUI 0.34.0 with frontend 1.49.6 and on ComfyUI 0.50.0 with
+frontend 1.62.3.
 
 **Node design.** Panels are hosted on DOM widgets, so the pack looks and works
 the same in the Classic node design and in *Modern Node Design (Nodes 2.0)*.

@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.4.1
+
+Checked against ComfyUI 0.50.0 with frontend 1.62.3. The Python suite and the
+example workflow pass unchanged; the two fixes below are in the frontend.
+
+### Fixed
+
+- **Previews inside a subgraph.** A node placed in a subgraph runs under the
+  id "outer:inner", and the panels asked the server for the bare inner id. The
+  preview, histogram and PW Review tray stayed empty, or showed the image of
+  whichever root node shared the number. They now ask by the id the node ran
+  under. PW Palette's swatches and PW Review's live updates resolve the same
+  way.
+- **One Reset entry in the right-click menu.** PW Look, PW Curves and PW
+  Review listed "Reset" twice, and the first of the two skipped the node's own
+  cleanup, so a curve or an HSL edit survived the reset.
+
+### Changed
+
+- PW Review inside a subgraph queues the whole graph on release instead of
+  aiming the run at its outputs, which sit outside the subgraph. The sampler
+  is still skipped.
+- `web/package.json` pinned esbuild 0.25.0 while the lockfile held 0.25.12, so
+  `npm ci` failed on a fresh clone. The pin now matches the lockfile, and CI
+  runs `npm ci` alone, where `npm ci || npm install` had hidden the mismatch.
+
+### Known limits
+
+- A subgraph used by more than one subgraph node shows the first instance's
+  preview in all of them.
+
 ## 2.4.0
 
 ### Added

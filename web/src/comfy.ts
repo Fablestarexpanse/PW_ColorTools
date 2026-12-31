@@ -10,7 +10,7 @@
  *    shape we rely on keeps the rest of the codebase type-checked against a
  *    contract we control.
  *
- * Verified against comfyui-frontend-package 1.47.11 and 1.49.6, in both the
+ * Verified against comfyui-frontend-package 1.47.11, 1.49.6 and 1.62.3, in both the
  * Classic and the Modern node design.
  */
 
@@ -19,6 +19,8 @@
 import { app } from '/scripts/app.js';
 // @ts-ignore
 import { api } from '/scripts/api.js';
+
+import { execId, nodeByExecId } from './core/exec_id.ts';
 
 export { app, api };
 
@@ -75,4 +77,19 @@ export function warnIfUnsupported(): void {
         `${MIN_FRONTEND.join('.')}. Nodes may render incorrectly.`,
     );
   }
+}
+
+/** The whole workflow's graph, whichever subgraph the canvas is showing. */
+function rootGraph(): any {
+  return (app as any).rootGraph ?? (app as any).graph;
+}
+
+/** The id the server knows this node by: "outer:inner" inside a subgraph. */
+export function serverId(node: NodeLike): string {
+  return execId(node, (node.graph as any)?.rootGraph ?? rootGraph());
+}
+
+/** The node a server message names, on the root graph or inside a subgraph. */
+export function nodeFromServerId(id: unknown): any {
+  return nodeByExecId(rootGraph(), id);
 }

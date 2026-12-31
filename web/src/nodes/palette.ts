@@ -15,7 +15,7 @@
  */
 
 import { toAseBytes, toGpl } from '../core/palette_export.ts';
-import { api, app, getWidget, type NodeLike } from '../comfy.ts';
+import { api, app, getWidget, nodeFromServerId, type NodeLike } from '../comfy.ts';
 import { PW } from '../theme.ts';
 import { fillPanel, hit, roundRect, text, type Ctx, type Rect } from '../widgets/draw.ts';
 import { attachPanel, hideSerialisationWidget, panelOf, type Panel } from '../widgets/panel.ts';
@@ -224,7 +224,7 @@ export function registerPalette(): void {
       // so we pick it up from there rather than inventing a channel.
       api.addEventListener('executed', (e: any) => {
         const detail = e?.detail;
-        const node = app.graph?.getNodeById?.(detail?.node);
+        const node = nodeFromServerId(detail?.node);
         if (!node || node.type !== 'PW_Palette') return;
         const raw = detail?.output?.pw_palette?.[0];
         if (!raw) return;

@@ -15,7 +15,7 @@
  */
 
 import { fetchPw } from '../fetch.ts';
-import { type NodeLike, app, getWidget } from '../comfy.ts';
+import { type NodeLike, app, getWidget, serverId } from '../comfy.ts';
 import { BADGE, PW } from '../theme.ts';
 import { Preview } from '../canvas/preview.ts';
 import { Lattice, DEFAULT_SIZE } from '../core/lattice.ts';
@@ -250,7 +250,7 @@ function buildThumbnails(node: NodeLike, ui: LookUI): void {
 /** Fetch the node's cached input and downscale it to thumbnail size. */
 async function loadSource(node: NodeLike, ui: LookUI): Promise<void> {
   try {
-    const res = await fetchPw(`/pw_color/input/${node.id}`);
+    const res = await fetchPw(`/pw_color/input/${serverId(node)}`);
     if (!res.ok) return; // 404 just means the graph has not run yet
     const blob = await res.blob();
     const bmp = await createImageBitmap(blob);
@@ -481,7 +481,7 @@ export function registerLook(): void {
 
         const refresh = () => {
           void loadSource(this, ui);
-          void ui.preview.load(this.id, () => panel.invalidate());
+          void ui.preview.load(serverId(this), () => panel.invalidate());
         };
 
         void (async () => {

@@ -23,13 +23,12 @@
  */
 
 import { fetchPw, postPw } from '../fetch.ts';
-import { api, app, getWidget, type NodeLike } from '../comfy.ts';
+import { api, app, getWidget, nodeFromServerId, serverId, type NodeLike } from '../comfy.ts';
 import { PW } from '../theme.ts';
 import { outputsDownstream, type NodeId } from '../core/reach.ts';
 import { STARS, clampView, keptCount, nextRating, rerunHit, starHit, viewHeight, type Cell } from '../core/stars.ts';
 import { fillPanel, headerChip, hit, sectionHeader, text, type Ctx, type Rect } from '../widgets/draw.ts';
 import { attachPanel, fitNode, panelOf, type Panel } from '../widgets/panel.ts';
-import { addResetMenu } from '../widgets/reset.ts';
 
 const M = PW.metrics;
 const HEADER_H = 18;
@@ -233,7 +232,7 @@ async function loadFrame(node: NodeLike, ui: ReviewUI, kind: 'image' | 'thumb', 
   if (into.has(index)) return;
   const epoch = ui.epoch;
   try {
-    const res = await fetchPw(`/pw_color/review/${node.id}/${kind}/${index}`);
+    const res = await fetchPw(`/pw_color/review/${serverId(node)}/${kind}/${index}`);
     if (!res.ok) return;
     const img = new Image();
     const url = URL.createObjectURL(await res.blob());
@@ -257,7 +256,7 @@ function reportAutoPass(node: NodeLike, ui: ReviewUI): void {
   const value = !!getWidget(node, 'auto_pass')?.value;
   if (ui.sentAutoPass === value || node.id == null || Number(node.id) < 0) return;
   ui.sentAutoPass = value;
-  postPw(`/pw_color/review/${node.id}/mode`, { auto_pass: value }).catch(() => {
+  postPw(`/pw_color/review/${serverId(node)}/mode`, { auto_pass: value }).catch(() => {
     ui.sentAutoPass = null; // try again on the next change or sync
   });
 }
@@ -266,7 +265,7 @@ function reportAutoPass(node: NodeLike, ui: ReviewUI): void {
 async function syncState(node: NodeLike, ui: ReviewUI): Promise<void> {
   reportAutoPass(node, ui);
   try {
-    const res = await fetchPw(`/pw_color/review/${node.id}`);
+    const res = await fetchPw(`/pw_color/review/${serverId(node)}`);
     if (!res.ok) return;
     const state = await res.json();
     const epoch = state.epoch ?? 0;
@@ -298,13 +297,16 @@ async function syncState(node: NodeLike, ui: ReviewUI): Promise<void> {
 }
 
 function saveRatings(node: NodeLike, ui: ReviewUI): void {
-  postPw(`/pw_color/review/${node.id}/ratings`, { ratings: ui.ratings }).catch(() => {
+  postPw(`/pw_color/review/${serverId(node)}/ratings`, { ratings: ui.ratings }).catch(() => {
     /* kept locally; the release sends them again anyway */
   });
 }
 
 /** The output nodes this node feeds, for aiming the delivery run. */
 function deliveryTargets(node: NodeLike): string[] {
+  // Inside a subgraph the outputs usually sit outside it, and the ids here
+  // are not the ones a run is aimed by. Queue the whole graph instead.
+  if (serverId(node) !== String(node.id)) return [];
   const graph: any = (node as any).graph ?? app.graph;
   const byId = (id: NodeId) => graph?.getNodeById?.(id);
   const link = (id: number) => graph?.getLink?.(id) ?? graph?.links?.get?.(id) ?? graph?.links?.[id];
@@ -326,7 +328,7 @@ function deliveryTargets(node: NodeLike): string[] {
 async function release(node: NodeLike, ui: ReviewUI, everything = false): Promise<void> {
   if (!ui.count || ui.pending) return;
   try {
-    const res = await postPw(`/pw_color/review/${node.id}/release`, { ratings: ui.ratings, everything });
+    const res = await postPw(`/pw_color/review/${serverId(node)}/release`, { ratings: ui.ratings, everything });
     if (!res.ok) {
       ui.note = 'the tray was already empty';
     } else {
@@ -352,7 +354,7 @@ async function release(node: NodeLike, ui: ReviewUI, everything = false): Promis
 /** Queue the prompt that made frame `index` again, with new seeds, at the front. */
 async function rerun(node: NodeLike, ui: ReviewUI, index: number): Promise<void> {
   try {
-    const res = await postPw(`/pw_color/review/${node.id}/rerun/${index}`, {});
+    const res = await postPw(`/pw_color/review/${serverId(node)}/rerun/${index}`, {});
     if (!res.ok) {
       flash(node, ui, 'that frame cannot be re-run');
       return;
@@ -367,7 +369,7 @@ async function rerun(node: NodeLike, ui: ReviewUI, index: number): Promise<void>
 
 async function clearTray(node: NodeLike, ui: ReviewUI): Promise<void> {
   try {
-    await postPw(`/pw_color/review/${node.id}/clear`, {});
+    await postPw(`/pw_color/review/${serverId(node)}/clear`, {});
     ui.note = 'tray cleared';
   } catch {
     ui.note = 'could not reach the server';
@@ -468,7 +470,7 @@ export function registerReview(): void {
     async setup() {
       // The node pushes this whenever its tray changes.
       api.addEventListener('pw_color.review', (e: any) => {
-        const node = app.graph?.getNodeById?.(e?.detail?.node_id);
+        const node = nodeFromServerId(e?.detail?.node_id);
         const ui = node ? uis.get(node) : undefined;
         if (node && ui) void syncState(node, ui);
       });
@@ -476,7 +478,6 @@ export function registerReview(): void {
 
     async beforeRegisterNodeDef(nodeType: any, nodeData: any) {
       if (nodeData?.name !== 'PW_Review') return;
-      addResetMenu(nodeType);
 
       const onCreated = nodeType.prototype.onNodeCreated;
       nodeType.prototype.onNodeCreated = function (this: NodeLike) {
